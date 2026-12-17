@@ -41,3 +41,13 @@ ol{
     background-color: #dfe5ec;
     padding: 6px 12px;
 }
+
+
+.footer2{
+    position: fixed;
+    display: block;
+    bottom: 0;
+    right: 150px;
+    background-color: #dfe5ec;
+    padding: 6px 12px;
+}

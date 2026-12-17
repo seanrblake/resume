@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cannon vs. Tower</title>
+<!-- Physics engine (needs an internet connection) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<style>
+  :root { --bg:#16212e; --panel:#22344a; --ink:#f2ede4; --accent:#e8a33d; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+    background: var(--bg); color: var(--ink);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  h1 { margin: 0; font-size: 1.6rem; letter-spacing: .02em; }
+  canvas {
+    width: 100%; max-width: 900px; height: auto; display: block;
+    border-radius: 8px; border: 3px solid var(--panel);
+  }
+  .panel {
+    width: 100%; max-width: 900px; padding: 12px 16px; border-radius: 8px;
+    display: flex; flex-wrap: wrap; gap: 16px 24px; align-items: center; justify-content: center;
+    background: var(--panel);
+  }
+  label { display: flex; flex-direction: column; gap: 4px; min-width: 170px; font-size: .9rem; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  button {
+    padding: 10px 20px; border: 0; border-radius: 6px; cursor: pointer;
+    font: inherit; font-weight: bold; color: #1b1b1b; background: var(--accent);
+  }
+  button.alt { background: transparent; color: var(--ink); border: 2px solid var(--ink); }
+  button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #status { min-width: 200px; text-align: center; }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+  <h1>Cannon vs. Tower</h1>
+  <canvas id="game" width="900" height="500"></canvas>
+
+  <div class="panel">
+    <label>Angle: <b id="angVal">45</b>&deg;
+      <input id="angle" type="range" min="5" max="85" value="45">
+    </label>
+    <label>Velocity: <b id="powVal">50</b>
+      <input id="power" type="range" min="10" max="100" value="50">
+    </label>
+    <button id="fire">Fire!</button>
+    <button id="reset" class="alt">Rebuild tower</button>
+    <div id="status"></div>
+  </div>
+  <small>Keys: &uarr;/&darr; angle, &larr;/&rarr; velocity, Space to fire</small>
+
+<script>
+const { Engine, Runner, Bodies, Body, Composite } = Matter;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const GROUND_Y = 460;                       // top of the ground
+const CANNON = { x: 70, y: GROUND_Y - 20 }; // pivot point of the barrel
+
+const angleEl = document.getElementById('angle');
+const powerEl = document.getElementById('power');
+const statusEl = document.getElementById('status');
+
+// ---------- Physics world ----------
+const engine = Engine.create({ enableSleeping: false });
+engine.positionIterations = 10;
+engine.velocityIterations = 8;
+const world = engine.world;
+
+Composite.add(world, [
+  Bodies.rectangle(W / 2, GROUND_Y + 30, W * 3, 60, { isStatic: true, friction: 1 }),
+  Bodies.rectangle(W + 30, H / 2, 60, H * 2, { isStatic: true })   // right-hand wall
+]);
+
+let blocks = [], balls = [], shots = 0;
+
+function buildTower() {
+  [...blocks, ...balls].forEach(b => Composite.remove(world, b));
+  blocks = []; balls = []; shots = 0;
+
+  const bw = 40, bh = 24, rows = 14, centerX = 700;
+  for (let r = 0; r < rows; r++) {
+    const shift = r % 2 ? bw / 2 : 0;     // alternate rows, jenga/brick style
+    for (let i = -1; i <= 1; i++) {
+      const b = Bodies.rectangle(
+        centerX + i * bw + shift,
+        GROUND_Y - bh / 2 - r * bh,
+        bw - 1, bh - 1,
+        { friction: 0.7, restitution: 0.05, density: 0.002 }
+      );
+      b.startX = b.position.x; b.startY = b.position.y; b.row = r;
+      blocks.push(b);
+    }
+  }
+  Composite.add(world, blocks);
+}
+
+function fire() {
+  const a = angleEl.value * Math.PI / 180;
+  const speed = powerEl.value * 0.3;       // pixels per physics step
+  const ball = Bodies.circle(
+    CANNON.x + Math.cos(a) * 52,
+    CANNON.y - Math.sin(a) * 52,
+    12,
+    { density: 0.02, restitution: 0.3, friction: 0.3, frictionAir: 0 }
+  );
+  Body.setVelocity(ball, { x: Math.cos(a) * speed, y: -Math.sin(a) * speed });
+  balls.push(ball);
+  Composite.add(world, ball);
+  shots++;
+  if (balls.length > 8) Composite.remove(world, balls.shift());
+}
+
+// ---------- Drawing ----------
+function drawBody(b, fill, stroke) {
+  ctx.beginPath();
+  b.vertices.forEach((v, i) => i ? ctx.lineTo(v.x, v.y) : ctx.moveTo(v.x, v.y));
+  ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+  ctx.strokeStyle = stroke; ctx.lineWidth = 1.5; ctx.stroke();
+}
+
+function drawCannon() {
+  const a = angleEl.value * Math.PI / 180;
+  ctx.save();
+  ctx.translate(CANNON.x, CANNON.y);
+  ctx.rotate(-a);
+  ctx.fillStyle = '#2b2f36';
+  ctx.fillRect(-6, -13, 62, 26);           // barrel
+  ctx.fillStyle = '#444b55';
+  ctx.fillRect(46, -16, 10, 32);           // muzzle ring
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(CANNON.x, CANNON.y + 4, 22, 0, Math.PI * 2);
+  ctx.fillStyle = '#6b4a2b'; ctx.fill();   // wheel
+  ctx.strokeStyle = '#3a2814'; ctx.lineWidth = 3; ctx.stroke();
+}
+
+function drawAimGuide() {
+  const a = angleEl.value * Math.PI / 180;
+  const speed = powerEl.value * 0.3;
+  let x = CANNON.x + Math.cos(a) * 52, y = CANNON.y - Math.sin(a) * 52;
+  let vx = Math.cos(a) * speed, vy = -Math.sin(a) * speed;
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for (let i = 0; i < 120; i++) {
+    if (i % 5 === 0) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill(); }
+    x += vx; vy += 0.2778; y += vy;        // gravity per step at 60 fps
+    if (y > GROUND_Y || x > W) break;
+  }
+}
+
+function render() {
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  sky.addColorStop(0, '#6aa9e8'); sky.addColorStop(1, '#dff0ff');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = '#5d8a3c'; ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+  ctx.fillStyle = '#4a7230'; ctx.fillRect(0, GROUND_Y, W, 6);
+
+  drawAimGuide();
+  blocks.forEach(b => drawBody(b, b.row % 2 ? '#c98f4f' : '#dba767', '#7a5224'));
+  balls.forEach(b => drawBody(b, '#2b2f36', '#0d0f12'));
+  drawCannon();
+
+  const moved = blocks.filter(b => Math.hypot(b.position.x - b.startX, b.position.y - b.startY) > 30).length;
+  const done = moved >= blocks.length * 0.6;
+  statusEl.textContent = (done ? 'Tower down! ' : '') + `Toppled: ${moved}/${blocks.length} | Shots: ${shots}`;
+
+  requestAnimationFrame(render);
+}
+
+// ---------- Controls ----------
+angleEl.oninput = () => document.getElementById('angVal').textContent = angleEl.value;
+powerEl.oninput = () => document.getElementById('powVal').textContent = powerEl.value;
+document.getElementById('fire').onclick = fire;
+document.getElementById('reset').onclick = buildTower;
+
+window.addEventListener('keydown', e => {
+  const nudge = (el, d) => { el.value = +el.value + d; el.oninput(); };
+  if (e.key === 'ArrowUp')    { nudge(angleEl, 1);  e.preventDefault(); }
+  if (e.key === 'ArrowDown')  { nudge(angleEl, -1); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { nudge(powerEl, 1);  e.preventDefault(); }
+  if (e.key === 'ArrowLeft')  { nudge(powerEl, -1); e.preventDefault(); }
+  if (e.key === ' ')          { fire(); e.preventDefault(); }
+});
+
+buildTower();
+Runner.run(Runner.create(), engine);
+render();
+</script>
+</body>
+</html>
